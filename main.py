@@ -29,36 +29,83 @@ def init_db():
 def home():
     return jsonify({'status': 'healthy'})
 
-@app.route('/strings', methods=['GET'])
-def get_strings():
+# [{item_id: int, translations: [{language_id: int, text: str}]}]
+@app.route('/items', methods=['GET'])
+def get_items():
     conn = get_db_connection()
-    strings = conn.execute('SELECT string_id, text FROM strings').fetchall()
+    # english us is the source of truth
+    items = []
+    for item in conn.execute('SELECT item_id FROM items'):
+        item_id = item['item_id']
+        translations = []
+        for translation in conn.execute('SELECT language_id, text FROM translations WHERE item_id = ?', (item_id,)):
+            translations.append(dict(translation))
+        items.append({'item_id': item_id, 'translations': translations})
     conn.close()
-    return jsonify([dict(string) for string in strings])
+    return jsonify(items)
 
-@app.route('/string', methods=['POST'])
-def create_string():
+@app.route('/item', methods=['POST'])
+def create_item():
     data = request.get_json()
     if not data or 'text' not in data:
-        return jsonify({'error': 'String text is required'}), 400
+        return jsonify({'error': 'Item text is required'}), 400
     
     conn = get_db_connection()
     cursor = conn.execute(
-        'INSERT INTO strings (text) VALUES (?)',
-        (data['text'],)
+        'INSERT INTO items DEFAULT VALUES',
     )
-    string_id = cursor.lastrowid
+    item_id = cursor.lastrowid
+    conn.execute(
+        'INSERT INTO translations (item_id, language_id, text) VALUES (?, ?, ?)', 
+        (item_id, 1, data['text'])
+    )
     conn.commit()
     conn.close()
-    return jsonify({'message': 'String created successfully', 'string_id': string_id}), 201
+    return jsonify({'message': 'Item created successfully', 'item_id': item_id}), 201
 
-@app.route('/string/<int:string_id>', methods=['DELETE'])
-def delete_string(string_id):
+@app.route('/item/<int:item_id>', methods=['DELETE'])
+def delete_item(item_id):
     conn = get_db_connection()
-    conn.execute('DELETE FROM strings WHERE string_id = ?', (string_id,))
+    conn.execute('DELETE FROM items WHERE item_id = ?', (item_id,))
     conn.commit()
     conn.close()
-    return jsonify({'message': 'String deleted successfully'}), 200
+    return jsonify({'message': 'Item deleted successfully'}), 200
+
+@app.route('/languages', methods=['GET'])
+def get_languages():
+    conn = get_db_connection()
+    languages = conn.execute('SELECT language_id, code, name FROM languages').fetchall()
+    conn.close()
+    return jsonify([dict(language) for language in languages])
+
+@app.route('/translation', methods=['PUT'])
+def put_translation():
+    data = request.get_json()
+    if not data or 'item_id' not in data or 'language_id' not in data or 'text' not in data:
+        return jsonify({'error': 'Item ID, language ID, and text are required'}), 400
+    
+    conn = get_db_connection()
+    existing_translation = conn.execute('SELECT translation_id FROM translations WHERE item_id = ? AND language_id = ?', (data['item_id'], data['language_id'])).fetchone()
+    if existing_translation:
+        conn.execute('UPDATE translations SET text = ? WHERE translation_id = ?', (data['text'], existing_translation['translation_id']))
+        translation_id = existing_translation['translation_id']
+    else:
+        cursor = conn.execute('INSERT INTO translations (item_id, language_id, text) VALUES (?, ?, ?)', (data['item_id'], data['language_id'], data['text']))
+        translation_id = cursor.lastrowid
+
+    conn.commit()
+    conn.close()
+    return jsonify({'message': 'Translation created successfully', 'translation_id': translation_id}), 201
+
+
+
+@app.errorhandler(404)
+def not_found_error(error):
+    return jsonify({'error': 'Not found'}), 404
+
+@app.errorhandler(500)
+def internal_error(error):
+    return jsonify({'error': 'Internal server error'}), 500
 
 if __name__ == '__main__':
     init_db()
