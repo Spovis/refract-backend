@@ -39,3 +39,7 @@ Follow these steps to get the project running after cloning the repository:
 
 - The SQLite database file (`app.db`) will be created in the project directory.
 - Make sure `schema.sql` is present in the same directory as `main.py` to initialize the schema and sample data.
+
+# OpenAI translation
+a `.env` file needs to be created with the following line in order for the AI translation to work. 
+```OPENAI_API_KEY=you_key_here```
