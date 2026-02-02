@@ -1,12 +1,9 @@
 [project]
-name = "capstone-app"
+name = "refract-translation-app"
 version = "0.1.0"
 description = "Multi-feature app including AI translation"
-authors = [{ name = "Andersen" }]
-dependencies = [
-    "python-dotenv",
-    "openai"
-]
+authors = [{ name = "refract-captsone-group" }]
+dependencies = ["python-dotenv", "openai"]
 
 [project.scripts]
 ai-translate = "ai_translate.ai_translate:main"
