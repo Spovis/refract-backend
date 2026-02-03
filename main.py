@@ -71,7 +71,7 @@ def create_item():
     return jsonify({"message": "Item created successfully", "item_id": item_id}), 201
 
 
-@app.route("/item/<int:item_id>", methods=["DELETE"])
+@app.route("/items/<int:item_id>", methods=["DELETE"])
 def delete_item(item_id):
     conn = get_db_connection()
     conn.execute("DELETE FROM items WHERE item_id = ?", (item_id,))
