@@ -136,25 +136,14 @@ def put_translation():
 def queue_translations():
     """Queue translation jobs for missing translations.
 
-    If `item_id` is provided in the request JSON, queue translations for that
-    item only. Otherwise queue for all items. Translations are performed in
+    Queue translations for all un-translated items. Translations are performed in
     background threads and will insert translated rows into the `translations`
     table when complete.
     """
-    data = request.get_json() or {}
-    item_id = data.get("item_id")
-
-    print(f"Received queue request, item_id={item_id}")
-
     conn = get_db_connection()
     languages = conn.execute("SELECT language_id, name FROM languages").fetchall()
-    print("languages:", languages)
-    if item_id:
-        items = conn.execute(
-            "SELECT item_id FROM items WHERE item_id = ?", (item_id,)
-        ).fetchall()
-    else:
-        items = conn.execute("SELECT item_id FROM items").fetchall()
+
+    items = conn.execute("SELECT item_id FROM items").fetchall()
     conn.close()
 
     jobs = []
@@ -162,12 +151,12 @@ def queue_translations():
     for item in items:
         item_id = item["item_id"]
         # Get source text (English US assumed to be language_id 1)
-        conn_src = get_db_connection()
-        source = conn_src.execute(
+        conn = get_db_connection()
+        source = conn.execute(
             "SELECT text FROM translations WHERE item_id = ? AND language_id = ?",
             (item_id, 1),
         ).fetchone()
-        conn_src.close()
+        conn.close()
         if not source:
             # Nothing to translate from
             continue
@@ -178,41 +167,17 @@ def queue_translations():
             if lang["language_id"] == 1:
                 continue
             # Skip if translation already exists
-            conn_chk = get_db_connection()
-            existing = conn_chk.execute(
+            conn = get_db_connection()
+            existing = conn.execute(
                 "SELECT translation_id FROM translations WHERE item_id = ? AND language_id = ?",
                 (item_id, lang["language_id"]),
             ).fetchone()
-            conn_chk.close()
+            conn.close()
             if existing:
                 continue
 
-            def worker(
-                item_id_local, language_id_local, target_name, source_text_local
-            ):
-                try:
-                    translated = translate_text(source_text_local, target_name)
-                except Exception as e:
-                    print(
-                        f"Error translating item {item_id_local} to {target_name}: {e}"
-                    )
-                    return
-                connw = get_db_connection()
-                # Double-check another worker didn't already insert
-                exists = connw.execute(
-                    "SELECT translation_id FROM translations WHERE item_id = ? AND language_id = ?",
-                    (item_id_local, language_id_local),
-                ).fetchone()
-                if not exists:
-                    connw.execute(
-                        "INSERT INTO translations (item_id, language_id, text) VALUES (?, ?, ?)",
-                        (item_id_local, language_id_local, translated),
-                    )
-                    connw.commit()
-                connw.close()
-
             t = threading.Thread(
-                target=worker,
+                target=translation_thread_worker,
                 args=(item_id, lang["language_id"], lang["name"], source_text),
             )
             t.daemon = True
@@ -225,6 +190,32 @@ def queue_translations():
 
     print(f"Total jobs queued: {len(jobs)}")
     return jsonify({"message": "Translation jobs queued", "jobs": jobs}), 200
+
+
+def translation_thread_worker(
+    item_id_local,
+    language_id_local,
+    target_name,
+    source_text_local,
+):
+    try:
+        translated = translate_text(source_text_local, target_name)
+    except Exception as e:
+        print(f"Error translating item {item_id_local} to {target_name}: {e}")
+        return
+    conn = get_db_connection()
+    # Double-check another worker didn't already insert
+    exists = conn.execute(
+        "SELECT translation_id FROM translations WHERE item_id = ? AND language_id = ?",
+        (item_id_local, language_id_local),
+    ).fetchone()
+    if not exists:
+        conn.execute(
+            "INSERT INTO translations (item_id, language_id, text) VALUES (?, ?, ?)",
+            (item_id_local, language_id_local, translated),
+        )
+        conn.commit()
+    conn.close()
 
 
 @app.errorhandler(404)
