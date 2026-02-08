@@ -53,7 +53,7 @@ def get_items():
     return jsonify(items)
 
 
-@app.route("/item", methods=["POST"])
+@app.route("/items", methods=["POST"])
 def create_item():
     data = request.get_json()
     if not data or "text" not in data:
