@@ -24,7 +24,10 @@ def translate_text(text: str, target_language: str) -> str:
     response = client.chat.completions.create(
         model="gpt-5-mini",
         messages=[
-            {"role": "system", "content": "You are a translation assistant."},
+            {
+                "role": "system",
+                "content": f"You are a {target_language} translation assistant. Respond with the best translation for the prompt, and nothing else",
+            },
             {"role": "user", "content": prompt},
         ],
     )

@@ -1,6 +1,8 @@
 from flask import Flask, request, jsonify
 import sqlite3
 import os
+import threading
+from ai_translate.ai_translate import translate_text
 
 app = Flask(__name__)
 
@@ -51,7 +53,7 @@ def get_items():
     return jsonify(items)
 
 
-@app.route("/item", methods=["POST"])
+@app.route("/items", methods=["POST"])
 def create_item():
     data = request.get_json()
     if not data or "text" not in data:
@@ -128,6 +130,92 @@ def put_translation():
         ),
         201,
     )
+
+
+@app.route("/translation/queue", methods=["POST"])
+def queue_translations():
+    """Queue translation jobs for missing translations.
+
+    Queue translations for all un-translated items. Translations are performed in
+    background threads and will insert translated rows into the `translations`
+    table when complete.
+    """
+    conn = get_db_connection()
+    languages = conn.execute("SELECT language_id, name FROM languages").fetchall()
+
+    items = conn.execute("SELECT item_id FROM items").fetchall()
+    conn.close()
+
+    jobs = []
+
+    for item in items:
+        item_id = item["item_id"]
+        # Get source text (English US assumed to be language_id 1)
+        conn = get_db_connection()
+        source = conn.execute(
+            "SELECT text FROM translations WHERE item_id = ? AND language_id = ?",
+            (item_id, 1),
+        ).fetchone()
+        conn.close()
+        if not source:
+            # Nothing to translate from
+            continue
+        source_text = source["text"]
+
+        for lang in languages:
+            # Skip source language
+            if lang["language_id"] == 1:
+                continue
+            # Skip if translation already exists
+            conn = get_db_connection()
+            existing = conn.execute(
+                "SELECT translation_id FROM translations WHERE item_id = ? AND language_id = ?",
+                (item_id, lang["language_id"]),
+            ).fetchone()
+            conn.close()
+            if existing:
+                continue
+
+            t = threading.Thread(
+                target=translation_thread_worker,
+                args=(item_id, lang["language_id"], lang["name"], source_text),
+            )
+            t.daemon = True
+            t.start()
+
+            print(
+                f"Queued translation job: item={item_id} language_id={lang['language_id']} name={lang['name']}"
+            )
+            jobs.append({"item_id": item_id, "language_id": lang["language_id"]})
+
+    print(f"Total jobs queued: {len(jobs)}")
+    return jsonify({"message": "Translation jobs queued", "jobs": jobs}), 200
+
+
+def translation_thread_worker(
+    item_id_local,
+    language_id_local,
+    target_name,
+    source_text_local,
+):
+    try:
+        translated = translate_text(source_text_local, target_name)
+    except Exception as e:
+        print(f"Error translating item {item_id_local} to {target_name}: {e}")
+        return
+    conn = get_db_connection()
+    # Double-check another worker didn't already insert
+    exists = conn.execute(
+        "SELECT translation_id FROM translations WHERE item_id = ? AND language_id = ?",
+        (item_id_local, language_id_local),
+    ).fetchone()
+    if not exists:
+        conn.execute(
+            "INSERT INTO translations (item_id, language_id, text) VALUES (?, ?, ?)",
+            (item_id_local, language_id_local, translated),
+        )
+        conn.commit()
+    conn.close()
 
 
 @app.errorhandler(404)
