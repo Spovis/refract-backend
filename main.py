@@ -230,7 +230,7 @@ def put_translation():
     )
 
 
-@app.route("/translation/queue", methods=["POST"])
+@app.route("/api/translation/queue", methods=["POST"])
 def queue_translations():
     """Queue translation jobs for missing translations.
 
