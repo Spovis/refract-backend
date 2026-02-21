@@ -36,8 +36,8 @@ def init_db():
     if not os.path.exists("schema.sql"):
         return
 
-    if os.path.exists(DATABASE):
-        return
+    # if os.path.exists(DATABASE):
+    #     return
 
     conn = get_db_connection()
     with open("schema.sql", "r") as f:

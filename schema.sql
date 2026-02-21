@@ -23,34 +23,34 @@ CREATE TABLE IF NOT EXISTS translations (
     FOREIGN KEY (language_id) REFERENCES languages (language_id) ON DELETE CASCADE
 );
 
-INSERT OR IGNORE INTO languages ( code, name) VALUES
-    ('en-us', 'English (United States)'),
-    ('en-gb', 'English (United Kingdom)'),
-    ('es-es', 'Spanish (Spain)'),
-    ('es-mx', 'Spanish (Mexico)'),
-    ('fr-fr', 'French (France)'),
-    ('fr-ca', 'French (Canada)'),
-    ('de-de', 'German (Germany)'),
-    ('de-at', 'German (Austria)'),
-    ('zh-cn', 'Chinese (Simplified)'),
-    ('zh-tw', 'Chinese (Traditional)'),
-    ('ja-jp', 'Japanese (Japan)'),
-    ('ko-kr', 'Korean (South Korea)');
+INSERT OR IGNORE INTO languages (language_id, code, name) VALUES
+    (1, 'en-us', 'English (United States)'),
+    (2, 'en-gb', 'English (United Kingdom)'),
+    (3, 'es-es', 'Spanish (Spain)'),
+    (4, 'es-mx', 'Spanish (Mexico)'),
+    (5, 'fr-fr', 'French (France)'),
+    (6, 'fr-ca', 'French (Canada)'),
+    (7, 'de-de', 'German (Germany)'),
+    (8, 'de-at', 'German (Austria)'),
+    (9, 'zh-cn', 'Chinese (Simplified)'),
+    (10, 'zh-tw', 'Chinese (Traditional)'),
+    (11, 'ja-jp', 'Japanese (Japan)'),
+    (12, 'ko-kr', 'Korean (South Korea)');
 
-INSERT OR IGNORE INTO items DEFAULT VALUES;
+INSERT OR IGNORE INTO items (item_id) VALUES (1);
 
-INSERT OR IGNORE INTO translations (item_id, language_id, text) VALUES
-    (1, 1, 'Hello, world!'),
-    (1, 2, 'Hello, world!'),
-    (1, 3, 'Hola, mundo!'),
-    (1, 4, 'Hola, mundo!'),
-    (1, 5, 'Bonjour, le monde!'),
-    (1, 6, 'Bonjour, le monde!'),
-    (1, 7, 'Hallo, Welt!'),
-    (1, 8, 'Hallo, Welt!'),
-    (1, 9, '你好，世界！'),
-    (1, 10, '你好，世界！'),
-    (1, 11, 'こんにちは、世界！'),
-    (1, 12, '안녕하세요, 세계!');
+INSERT OR IGNORE INTO translations (translation_id, item_id, language_id, text) VALUES
+    (1, 1, 1, 'Hello, world!'),
+    (2, 1, 2, 'Hello, world!'),
+    (3, 1, 3, 'Hola, mundo!'),
+    (4, 1, 4, 'Hola, mundo!'),
+    (5, 1, 5, 'Bonjour, le monde!'),
+    (6, 1, 6, 'Bonjour, le monde!'),
+    (7, 1, 7, 'Hallo, Welt!'),
+    (8, 1, 8, 'Hallo, Welt!'),
+    (9, 1, 9, '你好，世界！'),
+    (10, 1, 10, '你好，世界！'),
+    (11, 1, 11, 'こんにちは、世界！'),
+    (12, 1, 12, '안녕하세요, 세계!');
 
 
