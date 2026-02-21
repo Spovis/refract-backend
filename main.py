@@ -234,14 +234,24 @@ def put_translation():
 def queue_translations():
     """Queue translation jobs for missing translations.
 
-    Queue translations for all un-translated items. Translations are performed in
+    If `item_id` is provided in the request JSON, queue translations for that
+    item only. Otherwise queue for all items. Translations are performed in
     background threads and will insert translated rows into the `translations`
     table when complete.
     """
+    data = request.get_json() or {}
+    item_id = data.get("item_id")
+
     conn = get_db_connection()
     languages = conn.execute("SELECT language_id, name FROM languages").fetchall()
 
-    items = conn.execute("SELECT item_id FROM items").fetchall()
+    if item_id:
+        items = conn.execute(
+            "SELECT item_id FROM items WHERE item_id = ?", (item_id,)
+        ).fetchall()
+    else:
+        items = conn.execute("SELECT item_id FROM items").fetchall()
+    
     conn.close()
 
     jobs = []
