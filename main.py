@@ -1,13 +1,28 @@
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, session, redirect as flask_redirect
 import sqlite3
 import os
+import requests
+from flask_cors import CORS
+from dotenv import load_dotenv
 import threading
 from ai_translate.ai_translate import translate_text
+
+# Load environment from .env for local development
+load_dotenv()
+
 
 app = Flask(__name__)
 
 # Database configuration
 DATABASE = "app.db"
+
+# Secret key for session management - set via env var in production
+app.secret_key = os.environ.get("SECRET_KEY", "dev-secret-key")
+
+# Enable CORS so frontend can send cookies; in production restrict origins
+CORS(app, supports_credentials=True)
+app.config["SESSION_COOKIE_SAMESITE"] = os.environ.get("SESSION_COOKIE_SAMESITE", "Lax")
+app.config["SESSION_COOKIE_SECURE"] = os.environ.get("SESSION_COOKIE_SECURE", "False") == "True"
 
 
 def get_db_connection():
@@ -36,7 +51,7 @@ def home():
 
 
 # [{item_id: int, translations: [{language_id: int, text: str}]}]
-@app.route("/items", methods=["GET"])
+@app.route("/api/items", methods=["GET"])
 def get_items():
     conn = get_db_connection()
     # english us is the source of truth
@@ -53,7 +68,7 @@ def get_items():
     return jsonify(items)
 
 
-@app.route("/items", methods=["POST"])
+@app.route("/api/items", methods=["POST"])
 def create_item():
     data = request.get_json()
     if not data or "text" not in data:
@@ -73,7 +88,7 @@ def create_item():
     return jsonify({"message": "Item created successfully", "item_id": item_id}), 201
 
 
-@app.route("/items/<int:item_id>", methods=["DELETE"])
+@app.route("/api/items/<int:item_id>", methods=["DELETE"])
 def delete_item(item_id):
     conn = get_db_connection()
     conn.execute("DELETE FROM items WHERE item_id = ?", (item_id,))
@@ -82,7 +97,7 @@ def delete_item(item_id):
     return jsonify({"message": "Item deleted successfully"}), 200
 
 
-@app.route("/languages", methods=["GET"])
+@app.route("/api/languages", methods=["GET"])
 def get_languages():
     conn = get_db_connection()
     languages = conn.execute("SELECT language_id, code, name FROM languages").fetchall()
@@ -90,7 +105,90 @@ def get_languages():
     return jsonify([dict(language) for language in languages])
 
 
-@app.route("/translation", methods=["PUT"])
+# --- Google OAuth endpoints -------------------------------------------------
+@app.route("/auth/google")
+def auth_google():
+    client_id = os.environ.get("GOOGLE_CLIENT_ID")
+    redirect_uri = os.environ.get("GOOGLE_REDIRECT_URI", "http://localhost:5002/auth/google/callback")
+    scope = "openid email profile"
+    auth_url = (
+        "https://accounts.google.com/o/oauth2/v2/auth"
+        f"?client_id={client_id}"
+        f"&redirect_uri={redirect_uri}"
+        "&response_type=code"
+        f"&scope={scope}"
+        "&access_type=offline"
+        "&prompt=consent"
+    )
+    return flask_redirect(auth_url)
+
+
+@app.route("/auth/google/callback")
+def auth_google_callback():
+    code = request.args.get("code")
+    if not code:
+        return jsonify({"error": "Missing authorization code"}), 400
+
+    client_id = os.environ.get("GOOGLE_CLIENT_ID")
+    client_secret = os.environ.get("GOOGLE_CLIENT_SECRET")
+    redirect_uri = os.environ.get("GOOGLE_REDIRECT_URI", "http://localhost:5002/auth/google/callback")
+
+    token_resp = requests.post(
+        "https://oauth2.googleapis.com/token",
+        data={
+            "code": code,
+            "client_id": client_id,
+            "client_secret": client_secret,
+            "redirect_uri": redirect_uri,
+            "grant_type": "authorization_code",
+        },
+    )
+
+    if token_resp.status_code != 200:
+        return jsonify({"error": "Failed to exchange token", "details": token_resp.text}), 400
+
+    tokens = token_resp.json()
+    access_token = tokens.get("access_token")
+
+    # Fetch user info
+    userinfo_resp = requests.get(
+        "https://www.googleapis.com/oauth2/v2/userinfo",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+
+    if userinfo_resp.status_code != 200:
+        return jsonify({"error": "Failed to fetch user info", "details": userinfo_resp.text}), 400
+
+    userinfo = userinfo_resp.json()
+
+    # Store minimal user info in session
+    session["user"] = {
+        "id": userinfo.get("id"),
+        "email": userinfo.get("email"),
+        "name": userinfo.get("name"),
+        "picture": userinfo.get("picture"),
+    }
+
+    # Redirect back to frontend root
+    frontend_root = os.environ.get("FRONTEND_ROOT", "http://localhost:5173")
+    return flask_redirect(frontend_root)
+
+
+@app.route("/auth/status", methods=["GET"])
+def auth_status():
+    user = session.get("user")
+    if not user:
+        return jsonify({"error": "unauthorized"}), 401
+    return jsonify({"user": user}), 200
+
+
+@app.route("/auth/logout", methods=["POST"])
+def auth_logout():
+    session.pop("user", None)
+    return jsonify({"message": "logged out"}), 200
+
+
+@app.route("/api/translation", methods=["PUT"])
 def put_translation():
     data = request.get_json()
     if (
@@ -132,7 +230,7 @@ def put_translation():
     )
 
 
-@app.route("/translation/queue", methods=["POST"])
+@app.route("/api/translation/queue", methods=["POST"])
 def queue_translations():
     """Queue translation jobs for missing translations.
 
@@ -240,4 +338,4 @@ def internal_error(error):
 
 if __name__ == "__main__":
     init_db()
-    app.run(debug=True, host="0.0.0.0", port=5123)
+    app.run(debug=True, host="0.0.0.0", port=5002)
