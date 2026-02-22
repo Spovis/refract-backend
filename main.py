@@ -337,6 +337,7 @@ def import_from_source():
     conn.close()
 
     print(f"Total strings imported: {count}")
+    queue_translations()
     return jsonify({"message": "strings imported from db", "qty": count}), 200
 
 
