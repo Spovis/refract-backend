@@ -6,10 +6,10 @@ from flask_cors import CORS
 from dotenv import load_dotenv
 import threading
 from ai_translate.ai_translate import translate_text
+from helpers import fill_source_db
 
 # Load environment from .env for local development
 load_dotenv()
-
 
 app = Flask(__name__)
 
@@ -22,7 +22,9 @@ app.secret_key = os.environ.get("SECRET_KEY", "dev-secret-key")
 # Enable CORS so frontend can send cookies; in production restrict origins
 CORS(app, supports_credentials=True)
 app.config["SESSION_COOKIE_SAMESITE"] = os.environ.get("SESSION_COOKIE_SAMESITE", "Lax")
-app.config["SESSION_COOKIE_SECURE"] = os.environ.get("SESSION_COOKIE_SECURE", "False") == "True"
+app.config["SESSION_COOKIE_SECURE"] = (
+    os.environ.get("SESSION_COOKIE_SECURE", "False") == "True"
+)
 
 
 def get_db_connection():
@@ -35,9 +37,6 @@ def init_db():
     """Initialize database with schema"""
     if not os.path.exists("schema.sql"):
         return
-
-    # if os.path.exists(DATABASE):
-    #     return
 
     conn = get_db_connection()
     with open("schema.sql", "r") as f:
@@ -109,7 +108,9 @@ def get_languages():
 @app.route("/auth/google")
 def auth_google():
     client_id = os.environ.get("GOOGLE_CLIENT_ID")
-    redirect_uri = os.environ.get("GOOGLE_REDIRECT_URI", "http://localhost:5002/auth/google/callback")
+    redirect_uri = os.environ.get(
+        "GOOGLE_REDIRECT_URI", "http://localhost:5002/auth/google/callback"
+    )
     scope = "openid email profile"
     auth_url = (
         "https://accounts.google.com/o/oauth2/v2/auth"
@@ -131,7 +132,9 @@ def auth_google_callback():
 
     client_id = os.environ.get("GOOGLE_CLIENT_ID")
     client_secret = os.environ.get("GOOGLE_CLIENT_SECRET")
-    redirect_uri = os.environ.get("GOOGLE_REDIRECT_URI", "http://localhost:5002/auth/google/callback")
+    redirect_uri = os.environ.get(
+        "GOOGLE_REDIRECT_URI", "http://localhost:5002/auth/google/callback"
+    )
 
     token_resp = requests.post(
         "https://oauth2.googleapis.com/token",
@@ -145,7 +148,10 @@ def auth_google_callback():
     )
 
     if token_resp.status_code != 200:
-        return jsonify({"error": "Failed to exchange token", "details": token_resp.text}), 400
+        return (
+            jsonify({"error": "Failed to exchange token", "details": token_resp.text}),
+            400,
+        )
 
     tokens = token_resp.json()
     access_token = tokens.get("access_token")
@@ -157,7 +163,12 @@ def auth_google_callback():
     )
 
     if userinfo_resp.status_code != 200:
-        return jsonify({"error": "Failed to fetch user info", "details": userinfo_resp.text}), 400
+        return (
+            jsonify(
+                {"error": "Failed to fetch user info", "details": userinfo_resp.text}
+            ),
+            400,
+        )
 
     userinfo = userinfo_resp.json()
 
@@ -251,20 +262,16 @@ def queue_translations():
         ).fetchall()
     else:
         items = conn.execute("SELECT item_id FROM items").fetchall()
-    
-    conn.close()
 
     jobs = []
 
     for item in items:
         item_id = item["item_id"]
         # Get source text (English US assumed to be language_id 1)
-        conn = get_db_connection()
         source = conn.execute(
             "SELECT text FROM translations WHERE item_id = ? AND language_id = ?",
             (item_id, 1),
         ).fetchone()
-        conn.close()
         if not source:
             # Nothing to translate from
             continue
@@ -275,12 +282,10 @@ def queue_translations():
             if lang["language_id"] == 1:
                 continue
             # Skip if translation already exists
-            conn = get_db_connection()
             existing = conn.execute(
                 "SELECT translation_id FROM translations WHERE item_id = ? AND language_id = ?",
                 (item_id, lang["language_id"]),
             ).fetchone()
-            conn.close()
             if existing:
                 continue
 
@@ -296,8 +301,44 @@ def queue_translations():
             )
             jobs.append({"item_id": item_id, "language_id": lang["language_id"]})
 
+    conn.close()
+
     print(f"Total jobs queued: {len(jobs)}")
     return jsonify({"message": "Translation jobs queued", "jobs": jobs}), 200
+
+
+@app.route("/api/import", methods=["POST"])
+def import_from_source():
+    source_conn = sqlite3.connect("source.db")
+    source_conn.row_factory = sqlite3.Row
+    source_cursor = source_conn.execute("SELECT * FROM source")
+    all_rows = source_cursor.fetchall()
+    source_conn.close()
+
+    count = 0
+    conn = get_db_connection()
+    for row in all_rows:
+        try:
+            conn.execute(
+                "INSERT INTO items (item_id) VALUES (?)",
+                (row["item_id"],),
+            )
+            conn.execute(
+                "INSERT INTO translations (item_id, language_id, text) VALUES (?, ?, ?)",
+                (row["item_id"], 1, row["text"]),
+            )
+
+            print(f"adding item: ({row["item_id"]}, {row["text"]})")
+            count += 1
+        except sqlite3.IntegrityError as e:
+            continue
+
+    conn.commit()
+    conn.close()
+
+    print(f"Total strings imported: {count}")
+    queue_translations()
+    return jsonify({"message": "strings imported from db", "qty": count}), 200
 
 
 def translation_thread_worker(
@@ -338,4 +379,5 @@ def internal_error(error):
 
 if __name__ == "__main__":
     init_db()
+    fill_source_db.main()
     app.run(debug=True, host="0.0.0.0", port=5002)
