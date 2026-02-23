@@ -16,10 +16,10 @@ app = Flask(__name__)
 # Database configuration
 DATABASE = "app.db"
 
-# Secret key for session management - set via env var in production
+# Secret key for session management - 
 app.secret_key = os.environ.get("SECRET_KEY", "dev-secret-key")
 
-# Enable CORS so frontend can send cookies; in production restrict origins
+# Enable CORS so frontend can send cookies
 CORS(app, supports_credentials=True)
 app.config["SESSION_COOKIE_SAMESITE"] = os.environ.get("SESSION_COOKIE_SAMESITE", "Lax")
 app.config["SESSION_COOKIE_SECURE"] = os.environ.get("SESSION_COOKIE_SECURE", "False") == "True"
@@ -161,7 +161,6 @@ def auth_google_callback():
 
     userinfo = userinfo_resp.json()
 
-    # Store minimal user info in session
     session["user"] = {
         "id": userinfo.get("id"),
         "email": userinfo.get("email"),
@@ -172,6 +171,17 @@ def auth_google_callback():
     # Redirect back to frontend root
     frontend_root = os.environ.get("FRONTEND_ROOT", "http://localhost:5173")
     return flask_redirect(frontend_root)
+
+@app.route("/user-info", methods=["GET"])
+def user_info():
+    user = session.get("user")
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+    
+    return jsonify({
+        "name": user.get("name"),
+        "picture": user.get("picture")
+    }), 200
 
 
 @app.route("/auth/status", methods=["GET"])
