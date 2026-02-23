@@ -16,7 +16,7 @@ app = Flask(__name__)
 # Database configuration
 DATABASE = "app.db"
 
-# Secret key for session management - 
+# Secret key for session management
 app.secret_key = os.environ.get("SECRET_KEY", "dev-secret-key")
 
 # Enable CORS so frontend can send cookies
