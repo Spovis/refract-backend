@@ -43,3 +43,13 @@ Follow these steps to get the project running after cloning the repository:
 # OpenAI translation
 a `.env` file needs to be created with the following line in order for the AI translation to work. 
 ```OPENAI_API_KEY=you_key_here```
+
+# Google Auth
+Add the following lines to your `.env` file to allow Google Auth to work. 
+```
+GOOGLE_CLIENT_ID=424868674257-li6oqpdtmk1md5oo385k3k9poqs3h4mg.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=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
+FRONTEND_ROOT=http://localhost:5173
+SECRET_KEY=refract-user-test-key
+```
+
