@@ -95,6 +95,50 @@ def delete_item(item_id):
     conn.close()
     return jsonify({"message": "Item deleted successfully"}), 200
 
+@app.route("/api/search", methods=["GET"])
+def search_strings():
+    query = request.args.get("query", "").strip()
+
+    # just return empty list if no query
+    if not query:
+        return jsonify([]), 200
+
+    language_ids_param = request.args.get("language_ids", "").strip()
+    if not language_ids_param:
+        return jsonify({"error": "language_ids is required (comma-separated)"}), 400
+
+    try:
+        language_ids = [int(x.strip()) for x in language_ids_param.split(",") if x.strip()]
+    except ValueError:
+        return jsonify({"error": "language_ids must be comma-separated integers"}), 400
+    if not language_ids:
+        return jsonify({"error": "At least one language_id is required"}), 400
+
+    conn = get_db_connection()
+    placeholders = ",".join("?" * len(language_ids))
+    existing = set(
+        row["language_id"]
+        for row in conn.execute(
+            f"SELECT language_id FROM languages WHERE language_id IN ({placeholders})",
+            language_ids,
+        )
+    )
+    missing = [lid for lid in language_ids if lid not in existing]
+    if missing:
+        conn.close()
+        return jsonify({"error": "Not found", "invalid_language_ids": missing}), 404
+
+    pattern = f"%{query}%"
+    rows = conn.execute(
+        """SELECT item_id, translation_id, language_id, text
+           FROM translations
+           WHERE language_id IN ({}) AND LOWER(text) LIKE LOWER(?)
+           ORDER BY item_id, language_id""".format(placeholders),
+        language_ids + [pattern],
+    ).fetchall()
+    conn.close()
+    return jsonify([dict(row) for row in rows])
+
 
 @app.route("/api/languages", methods=["GET"])
 def get_languages():
