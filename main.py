@@ -59,7 +59,7 @@ def get_items():
         item_id = item["item_id"]
         translations = []
         for translation in conn.execute(
-            "SELECT language_id, text FROM translations WHERE item_id = ?", (item_id,)
+            "SELECT language_id, text, translation_id, approved FROM translations WHERE item_id = ?", (item_id,)
         ):
             translations.append(dict(translation))
         items.append({"item_id": item_id, "translations": translations})
@@ -138,6 +138,15 @@ def search_strings():
     ).fetchall()
     conn.close()
     return jsonify([dict(row) for row in rows])
+
+
+@app.route("/api/translations/approve/<int:translation_id>", methods=["PUT"])
+def approve_translation(translation_id):
+    conn = get_db_connection()
+    conn.execute("UPDATE translations SET approved = 1 WHERE translation_id = ?", (translation_id,))
+    conn.commit()
+    conn.close()
+    return jsonify({"message": "Translation approved successfully"}), 200
 
 
 @app.route("/api/languages", methods=["GET"])
