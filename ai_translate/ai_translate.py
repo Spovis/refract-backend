@@ -26,7 +26,7 @@ def translate_text(text: str, target_language: str) -> str:
         messages=[
             {
                 "role": "system",
-                "content": f"You are a {target_language} translation assistant. Respond with the best translation for the prompt, and nothing else",
+                "content": f"You are a {target_language} translation assistant. Respond with the best translation for the prompt, and nothing else. Using context not translate items contained in `{{}}` but put them in the correct syntax position",
             },
             {"role": "user", "content": prompt},
         ],

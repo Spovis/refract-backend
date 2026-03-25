@@ -1,7 +1,10 @@
 CREATE TABLE IF NOT EXISTS items (
     item_id INTEGER PRIMARY KEY AUTOINCREMENT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    slug TEXT UNIQUE NOT NULL,
+    platform TEXT NOT NULL,
+    location TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS languages (
@@ -38,7 +41,7 @@ INSERT OR IGNORE INTO languages (language_id, code, name) VALUES
     (11, 'ja-jp', 'Japanese (Japan)'),
     (12, 'ko-kr', 'Korean (South Korea)');
 
-INSERT OR IGNORE INTO items (item_id) VALUES (1);
+INSERT OR IGNORE INTO items (item_id, slug, platform, location) VALUES (1, 'hello-world', 'web', 'testing');
 
 INSERT OR IGNORE INTO translations (translation_id, item_id, language_id, text) VALUES
     (1, 1, 1, 'Hello, world!'),

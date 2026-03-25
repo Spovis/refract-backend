@@ -1,0 +1,55 @@
+id,slug,platform,location,text
+,jpa,Analyst,Job Posting Analytics Report,Job Posting Analytics
+,postings_overview,Analyst,Job Posting Analytics Report,Job Postings Overview
+,unique_postings,Analyst,Job Posting Analytics Report,Unique Postings
+,total_postings,Analyst,Job Posting Analytics Report,Total Postings
+,companies_posting,Analyst,Job Posting Analytics Report,Companies Posting
+,total_companies,Analyst,Job Posting Analytics Report,Total Companies
+,posting_duration,Analyst,Job Posting Analytics Report,Median Posting Duration
+,days,Analyst,Job Posting Analytics Report,Days
+,region_avg,Analyst,Job Posting Analytics Report,Regional Average
+,posting_intensity,Analyst,Job Posting Analytics Report,Posting Intensity
+,salary_blurb,Analyst,Job Posting Analytics Report,There are {{salary_observations}} advertised salary observations ({{salary_postings_pct}} of the {{unique_postings}} matching postings).
+,median_salary,Analyst,Job Posting Analytics Report,Median Advertised Salary
+,salary_diff,Analyst,Job Posting Analytics Report,This is {{salary_diff_value}} {{salary_above_below}} the government recorded median salary for {{occupation}} in {{region}}.
+,salary_trend,Analyst,Job Posting Analytics Report,Advertised Salary Trend
+,postings_regional_breakdown,Analyst,Job Posting Analytics Report,Job Postings Regional Breakdown
+,postings_ed_breakdown,Analyst,Job Posting Analytics Report,Education Breakdown
+,monthly_postings,Analyst,Job Posting Analytics Report,Monthly Postings
+,monthly_hires,Analyst,Job Posting Analytics Report,Monthly Hires
+,postings_hires_comparison,Analyst,Job Posting Analytics Report,"In an average month, there were {{new_postings}} newly posted job postings for {{occupation}}, and {{hires}} actually hired. This means there was approximately {{hire_ratio}} hire for {{occupation}} for every {{posting_ratio}} unique job posting."
+,top_companies,Analyst,Job Posting Analytics Report,Top Companies Posting
+,top_cities,Analyst,Job Posting Analytics Report,Top Cities Posting
+,top_occs,Analyst,Job Posting Analytics Report,Top Posted Occupations
+,top_titles,Analyst,Job Posting Analytics Report,Top Posted Job Titles
+,top_inds,Analyst,Job Posting Analytics Report,Top Industries
+,in_demand_skills,Analyst,Job Posting Analytics Report,In-Demand Skills
+,skills_blurb,Analyst,Job Posting Analytics Report,"The following provides insight into the supply and demand of relevant skills by comparing the frequency of skills present in job postings against skills present in today's workforce. Along with Lightcast's job posting analytics, this comparison leverages Lightcast's dataset of more than 100M online resumés and profiles. All resumés and profiles used in these comparisons have been updated within the last three years."
+,skills_footnote,Analyst,Job Posting Analytics Report,*The skills associated with workforce profiles represent workers of all education and experience levels.
+,fault_lines_hook,Marketing Site,/,Fault Lines' is here! Our comprehensive research on the forces reshaping the global labor market.
+,access_report,Marketing Site,/,Access the Report
+,starts_with_lightcast,Marketing Site,/,It starts with Lightcast.
+,labor_market_intro,Marketing Site,/,Labor market data is the foundation of the biggest decisions you’ll make about jobs and skills. Lightcast gives leaders everywhere the insight they need to shape what’s next.
+,start_here,Marketing Site,/,Start here
+,best_in_class,Marketing Site,/,Lightcast provides best-in-class global labor market data so you can make better workforce decisions
+,powering_solutions,Marketing Site,/,POWERING SOLUTIONS FOR
+,education,Marketing Site,/,Education
+,enterprise,Marketing Site,/,Enterprise
+,pub_sector,Marketing Site,/,Public Sector
+,our_data,Marketing Site,/,Our Data: Comprehensive. Contextualized. Actionable.
+,data_breadth,Marketing Site,/,"Lightcast has compiled more than 18 billion labor market data points, including job postings, career profiles, and compensation data, into a compounded knowledge asset—a collection of labor market intelligence that draws on over 25 years of expertise in data classification, sophisticated machine learning models, and taxonomies of jobs and skills. While labor market data has traditionally been fragmented and complex, Lightcast data creates clarity so that enterprises, educators, and the public sector can build their workforce strategies with confidence."
+,explore_our_data,Marketing Site,/,Explore Our Data
+,data_and_insights,Marketing Site,/,Data + insights however you want them
+,data_delivery,Marketing Site,/,Data Delivery
+,lightcast_data_shares,Marketing Site,/,"With direct access to the most comprehensive labor datasets in the world through us, you have ultimate flexibility to create custom data displays and applications that power decisions."
+,software,Marketing Site,/,Software
+,lightcast_software,Marketing Site,/,"Conducting research is simple with Lightcast tools — explore interactive maps and graphs, share them with your team, and cut bloated data workflows down to a few clicks."
+,prof_serv,Marketing Site,/,Professional Services
+,lightcast_ps,Marketing Site,/,Our team of consultants and data scientists apply Lightcast’s advanced labor market information to any question — uncovering measurable strategies with a clear roadmap for growth.
+,reach_out,Marketing Site,/,Reach out to discuss how we can best work together
+,industry_trusted,Marketing Site,/,Trusted by Industry Innovators and Market Leaders Globally
+,years_exp,Marketing Site,/,Years of Experience
+,fortune_100,Marketing Site,/,Of the Fortune 100
+,pub_sector_orgs,Marketing Site,/,Workforce and Economic Developement Orgs
+,ed_orgs,Marketing Site,/,Educational Institutions
+,solutions,Marketing Site,/,Comprehensive Solutions for Better Decisions

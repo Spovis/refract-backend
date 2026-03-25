@@ -383,15 +383,25 @@ def import_from_source():
     for row in all_rows:
         try:
             conn.execute(
-                "INSERT INTO items (item_id) VALUES (?)",
-                (row["item_id"],),
+                """
+                INSERT INTO items (item_id, slug, platform, location)
+                VALUES (?, ?, ?, ?)
+                """,
+                (
+                    row["item_id"],
+                    row["slug"],
+                    row["platform"],
+                    row["location"],
+                ),
             )
             conn.execute(
                 "INSERT INTO translations (item_id, language_id, text) VALUES (?, ?, ?)",
                 (row["item_id"], 1, row["text"]),
             )
 
-            print(f"adding item: ({row["item_id"]}, {row["text"]})")
+            print(
+                f"adding item: ({row['item_id']}, {row['slug']}, {row['platform']}, {row['location']}, {row['text']})"
+            )
             count += 1
         except sqlite3.IntegrityError as e:
             continue
