@@ -5,6 +5,7 @@ import requests
 from flask_cors import CORS
 from dotenv import load_dotenv
 import threading
+from contextlib import contextmanager
 from ai_translate.ai_translate import translate_text
 from helpers import fill_source_db
 
@@ -15,6 +16,8 @@ app = Flask(__name__)
 
 # Database configuration
 DATABASE = "app.db"
+DB_TIMEOUT_SECONDS = float(os.environ.get("SQLITE_BUSY_TIMEOUT_SECONDS", "30"))
+DB_WRITE_LOCK = threading.Lock()
 
 # Secret key for session management
 app.secret_key = os.environ.get("SECRET_KEY", "dev-secret-key")
@@ -28,9 +31,26 @@ app.config["SESSION_COOKIE_SECURE"] = (
 
 
 def get_db_connection():
-    conn = sqlite3.connect(DATABASE)
+    conn = sqlite3.connect(DATABASE, timeout=DB_TIMEOUT_SECONDS)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute(f"PRAGMA busy_timeout = {int(DB_TIMEOUT_SECONDS * 1000)}")
+    conn.execute("PRAGMA journal_mode = WAL")
     return conn
+
+
+@contextmanager
+def get_write_connection():
+    with DB_WRITE_LOCK:
+        conn = get_db_connection()
+        try:
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
 
 
 def init_db():
@@ -38,10 +58,9 @@ def init_db():
     if not os.path.exists("schema.sql"):
         return
 
-    conn = get_db_connection()
-    with open("schema.sql", "r") as f:
-        conn.executescript(f.read())
-    conn.close()
+    with get_write_connection() as conn:
+        with open("schema.sql", "r") as f:
+            conn.executescript(f.read())
 
 
 @app.route("/")
@@ -73,26 +92,31 @@ def create_item():
     if not data or "text" not in data:
         return jsonify({"error": "Item text is required"}), 400
 
-    conn = get_db_connection()
-    cursor = conn.execute(
-        "INSERT INTO items DEFAULT VALUES",
-    )
-    item_id = cursor.lastrowid
-    conn.execute(
-        "INSERT INTO translations (item_id, language_id, text) VALUES (?, ?, ?)",
-        (item_id, 1, data["text"]),
-    )
-    conn.commit()
-    conn.close()
+    text = (data.get("text") or "").strip()
+    if not text:
+        return jsonify({"error": "Item text is required"}), 400
+
+    slug = (data.get("slug") or "").strip() or None
+    platform = (data.get("platform") or "").strip() or "manual"
+    location = (data.get("location") or "").strip() or "manual"
+
+    with get_write_connection() as conn:
+        cursor = conn.execute(
+            "INSERT INTO items (slug, platform, location) VALUES (?, ?, ?)",
+            (slug, platform, location),
+        )
+        item_id = cursor.lastrowid
+        conn.execute(
+            "INSERT INTO translations (item_id, language_id, text) VALUES (?, ?, ?)",
+            (item_id, 1, text),
+        )
     return jsonify({"message": "Item created successfully", "item_id": item_id}), 201
 
 
 @app.route("/api/items/<int:item_id>", methods=["DELETE"])
 def delete_item(item_id):
-    conn = get_db_connection()
-    conn.execute("DELETE FROM items WHERE item_id = ?", (item_id,))
-    conn.commit()
-    conn.close()
+    with get_write_connection() as conn:
+        conn.execute("DELETE FROM items WHERE item_id = ?", (item_id,))
     return jsonify({"message": "Item deleted successfully"}), 200
 
 @app.route("/api/search", methods=["GET"])
@@ -142,10 +166,8 @@ def search_strings():
 
 @app.route("/api/translations/approve/<int:translation_id>", methods=["PUT"])
 def approve_translation(translation_id):
-    conn = get_db_connection()
-    conn.execute("UPDATE translations SET approved = 1 WHERE translation_id = ?", (translation_id,))
-    conn.commit()
-    conn.close()
+    with get_write_connection() as conn:
+        conn.execute("UPDATE translations SET approved = 1 WHERE translation_id = ?", (translation_id,))
     return jsonify({"message": "Translation approved successfully"}), 200
 
 
@@ -273,26 +295,23 @@ def put_translation():
     ):
         return jsonify({"error": "Item ID, language ID, and text are required"}), 400
 
-    conn = get_db_connection()
-    existing_translation = conn.execute(
-        "SELECT translation_id FROM translations WHERE item_id = ? AND language_id = ?",
-        (data["item_id"], data["language_id"]),
-    ).fetchone()
-    if existing_translation:
-        conn.execute(
-            "UPDATE translations SET text = ? WHERE translation_id = ?",
-            (data["text"], existing_translation["translation_id"]),
-        )
-        translation_id = existing_translation["translation_id"]
-    else:
-        cursor = conn.execute(
-            "INSERT INTO translations (item_id, language_id, text) VALUES (?, ?, ?)",
-            (data["item_id"], data["language_id"], data["text"]),
-        )
-        translation_id = cursor.lastrowid
-
-    conn.commit()
-    conn.close()
+    with get_write_connection() as conn:
+        existing_translation = conn.execute(
+            "SELECT translation_id FROM translations WHERE item_id = ? AND language_id = ?",
+            (data["item_id"], data["language_id"]),
+        ).fetchone()
+        if existing_translation:
+            conn.execute(
+                "UPDATE translations SET text = ? WHERE translation_id = ?",
+                (data["text"], existing_translation["translation_id"]),
+            )
+            translation_id = existing_translation["translation_id"]
+        else:
+            cursor = conn.execute(
+                "INSERT INTO translations (item_id, language_id, text) VALUES (?, ?, ?)",
+                (data["item_id"], data["language_id"], data["text"]),
+            )
+            translation_id = cursor.lastrowid
     return (
         jsonify(
             {
@@ -379,35 +398,32 @@ def import_from_source():
     source_conn.close()
 
     count = 0
-    conn = get_db_connection()
-    for row in all_rows:
-        try:
-            conn.execute(
-                """
-                INSERT INTO items (item_id, slug, platform, location)
-                VALUES (?, ?, ?, ?)
-                """,
-                (
-                    row["item_id"],
-                    row["slug"],
-                    row["platform"],
-                    row["location"],
-                ),
-            )
-            conn.execute(
-                "INSERT INTO translations (item_id, language_id, text) VALUES (?, ?, ?)",
-                (row["item_id"], 1, row["text"]),
-            )
+    with get_write_connection() as conn:
+        for row in all_rows:
+            try:
+                conn.execute(
+                    """
+                    INSERT INTO items (item_id, slug, platform, location)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (
+                        row["item_id"],
+                        row["slug"],
+                        row["platform"],
+                        row["location"],
+                    ),
+                )
+                conn.execute(
+                    "INSERT INTO translations (item_id, language_id, text) VALUES (?, ?, ?)",
+                    (row["item_id"], 1, row["text"]),
+                )
 
-            print(
-                f"adding item: ({row['item_id']}, {row['slug']}, {row['platform']}, {row['location']}, {row['text']})"
-            )
-            count += 1
-        except sqlite3.IntegrityError as e:
-            continue
-
-    conn.commit()
-    conn.close()
+                print(
+                    f"adding item: ({row['item_id']}, {row['slug']}, {row['platform']}, {row['location']}, {row['text']})"
+                )
+                count += 1
+            except sqlite3.IntegrityError:
+                continue
 
     print(f"Total strings imported: {count}")
     queue_translations()
@@ -425,19 +441,17 @@ def translation_thread_worker(
     except Exception as e:
         print(f"Error translating item {item_id_local} to {target_name}: {e}")
         return
-    conn = get_db_connection()
-    # Double-check another worker didn't already insert
-    exists = conn.execute(
-        "SELECT translation_id FROM translations WHERE item_id = ? AND language_id = ?",
-        (item_id_local, language_id_local),
-    ).fetchone()
-    if not exists:
-        conn.execute(
-            "INSERT INTO translations (item_id, language_id, text) VALUES (?, ?, ?)",
-            (item_id_local, language_id_local, translated),
-        )
-        conn.commit()
-    conn.close()
+    with get_write_connection() as conn:
+        # Double-check another worker didn't already insert.
+        exists = conn.execute(
+            "SELECT translation_id FROM translations WHERE item_id = ? AND language_id = ?",
+            (item_id_local, language_id_local),
+        ).fetchone()
+        if not exists:
+            conn.execute(
+                "INSERT INTO translations (item_id, language_id, text) VALUES (?, ?, ?)",
+                (item_id_local, language_id_local, translated),
+            )
 
 
 @app.errorhandler(404)
