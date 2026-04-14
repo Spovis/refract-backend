@@ -12,6 +12,18 @@ CREATE TABLE IF NOT EXISTS languages (
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS users (
+    user_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    google_id TEXT UNIQUE NOT NULL,
+    email TEXT UNIQUE NOT NULL,
+    name TEXT NOT NULL,
+    preferred_language_id INTEGER,
+    allowed BOOLEAN DEFAULT FALSE,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (preferred_language_id) REFERENCES languages (language_id)
+);
+
 CREATE TABLE IF NOT EXISTS translations (
     item_id INTEGER NOT NULL,
     translation_id INTEGER PRIMARY KEY AUTOINCREMENT,

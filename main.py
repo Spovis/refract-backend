@@ -161,11 +161,27 @@ def auth_google_callback():
 
     userinfo = userinfo_resp.json()
 
+    google_id = userinfo.get("id")
+    email = userinfo.get("email")
+    name = userinfo.get("name")
+
+    # Check if user exists and is allowed
+    conn = get_db_connection()
+    user_record = conn.execute(
+        "SELECT user_id, preferred_language_id, allowed FROM users WHERE google_id = ?",
+        (google_id,)
+    ).fetchone()
+    conn.close()
+
+    if not user_record or not user_record["allowed"]:
+        return jsonify({"error": "Access denied. User not authorized to sign in."}), 403
+
     session["user"] = {
-        "id": userinfo.get("id"),
-        "email": userinfo.get("email"),
-        "name": userinfo.get("name"),
+        "id": google_id,
+        "email": email,
+        "name": name,
         "picture": userinfo.get("picture"),
+        "preferred_language_id": user_record["preferred_language_id"],
     }
 
     # Redirect back to frontend root
@@ -180,7 +196,8 @@ def user_info():
     
     return jsonify({
         "name": user.get("name"),
-        "picture": user.get("picture")
+        "picture": user.get("picture"),
+        "preferred_language_id": user.get("preferred_language_id")
     }), 200
 
 
@@ -196,6 +213,83 @@ def auth_status():
 def auth_logout():
     session.pop("user", None)
     return jsonify({"message": "logged out"}), 200
+
+
+# --- User management endpoints (admin functionality) -----------------------
+@app.route("/api/users", methods=["GET"])
+def get_users():
+    # TODO: Add authentication check for admin users
+    conn = get_db_connection()
+    users = conn.execute("""
+        SELECT u.user_id, u.google_id, u.email, u.name, u.preferred_language_id, 
+               u.allowed, u.created_at, u.updated_at, l.code, l.name as language_name
+        FROM users u
+        LEFT JOIN languages l ON u.preferred_language_id = l.language_id
+        ORDER BY u.created_at DESC
+    """).fetchall()
+    conn.close()
+    return jsonify([dict(user) for user in users])
+
+
+@app.route("/api/users", methods=["POST"])
+def create_user():
+    # TODO: Add authentication check for admin users
+    data = request.get_json()
+    if not data or "google_id" not in data or "email" not in data or "name" not in data:
+        return jsonify({"error": "google_id, email, and name are required"}), 400
+
+    conn = get_db_connection()
+    try:
+        cursor = conn.execute(
+            "INSERT INTO users (google_id, email, name, preferred_language_id, allowed) VALUES (?, ?, ?, ?, ?)",
+            (
+                data["google_id"],
+                data["email"], 
+                data["name"],
+                data.get("preferred_language_id"),
+                data.get("allowed", False)
+            ),
+        )
+        user_id = cursor.lastrowid
+        conn.commit()
+    except sqlite3.IntegrityError as e:
+        conn.close()
+        return jsonify({"error": "User with this google_id or email already exists"}), 409
+    conn.close()
+    return jsonify({"message": "User created successfully", "user_id": user_id}), 201
+
+
+@app.route("/api/users/<int:user_id>", methods=["PUT"])
+def update_user(user_id):
+    # TODO: Add authentication check for admin users
+    data = request.get_json()
+    if not data:
+        return jsonify({"error": "No data provided"}), 400
+
+    allowed_fields = {"name", "preferred_language_id", "allowed"}
+    update_fields = {k: v for k, v in data.items() if k in allowed_fields}
+    
+    if not update_fields:
+        return jsonify({"error": "No valid fields to update"}), 400
+
+    set_clause = ", ".join(f"{field} = ?" for field in update_fields.keys())
+    values = list(update_fields.values()) + [user_id]
+
+    conn = get_db_connection()
+    conn.execute(f"UPDATE users SET {set_clause}, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?", values)
+    conn.commit()
+    conn.close()
+    return jsonify({"message": "User updated successfully"}), 200
+
+
+@app.route("/api/users/<int:user_id>", methods=["DELETE"])
+def delete_user(user_id):
+    # TODO: Add authentication check for admin users
+    conn = get_db_connection()
+    conn.execute("DELETE FROM users WHERE user_id = ?", (user_id,))
+    conn.commit()
+    conn.close()
+    return jsonify({"message": "User deleted successfully"}), 200
 
 
 @app.route("/api/translation", methods=["PUT"])
