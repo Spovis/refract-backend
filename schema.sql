@@ -27,6 +27,14 @@ CREATE TABLE IF NOT EXISTS translations (
     FOREIGN KEY (language_id) REFERENCES languages (language_id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    google_id TEXT NOT NULL UNIQUE,
+    preferred_language_id INTEGER NOT NULL DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (preferred_language_id) REFERENCES languages(language_id)
+);
+
 INSERT OR IGNORE INTO languages (language_id, code, name) VALUES
     (1, 'en-us', 'English (United States)'),
     (2, 'en-gb', 'English (United Kingdom)'),
@@ -56,5 +64,4 @@ INSERT OR IGNORE INTO translations (translation_id, item_id, language_id, text) 
     (10, 1, 10, '你好，世界！'),
     (11, 1, 11, 'こんにちは、世界！'),
     (12, 1, 12, '안녕하세요, 세계!');
-
 

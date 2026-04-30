@@ -71,16 +71,26 @@ def home():
 # [{item_id: int, translations: [{language_id: int, text: str}]}]
 @app.route("/api/items", methods=["GET"])
 def get_items():
+    approved_only = request.args.get("approved", "").lower() in ("1", "true", "yes")
     conn = get_db_connection()
     # english us is the source of truth
     items = []
     for item in conn.execute("SELECT item_id FROM items"):
         item_id = item["item_id"]
         translations = []
+        translation_query = (
+            "SELECT language_id, text, translation_id, approved FROM translations WHERE item_id = ?"
+        )
+        params = [item_id]
+        if approved_only:
+            translation_query += " AND approved = 1"
         for translation in conn.execute(
-            "SELECT language_id, text, translation_id, approved FROM translations WHERE item_id = ?", (item_id,)
+            translation_query,
+            params,
         ):
             translations.append(dict(translation))
+        if approved_only and not translations:
+            continue
         items.append({"item_id": item_id, "translations": translations})
     conn.close()
     return jsonify(items)
@@ -167,14 +177,34 @@ def search_strings():
 @app.route("/api/translations/approve/<int:translation_id>", methods=["PUT"])
 def approve_translation(translation_id):
     with get_write_connection() as conn:
-        conn.execute("UPDATE translations SET approved = 1 WHERE translation_id = ?", (translation_id,))
-    return jsonify({"message": "Translation approved successfully"}), 200
+        translation = conn.execute(
+            "SELECT approved FROM translations WHERE translation_id = ?",
+            (translation_id,),
+        ).fetchone()
+        if not translation:
+            return jsonify({"error": "Not found"}), 404
+
+        approved = not bool(translation["approved"])
+        conn.execute(
+            "UPDATE translations SET approved = ? WHERE translation_id = ?",
+            (approved, translation_id),
+        )
+
+    message = (
+        "Translation approved successfully"
+        if approved
+        else "Translation unapproved successfully"
+    )
+    return jsonify({"message": message, "approved": approved}), 200
 
 
 @app.route("/api/languages", methods=["GET"])
 def get_languages():
     conn = get_db_connection()
-    languages = conn.execute("SELECT language_id, code, name FROM languages").fetchall()
+    languages = conn.execute(
+        "SELECT language_id, code, name FROM languages WHERE code != ?",
+        ("en-us",),
+    ).fetchall()
     conn.close()
     return jsonify([dict(language) for language in languages])
 
@@ -247,11 +277,39 @@ def auth_google_callback():
 
     userinfo = userinfo_resp.json()
 
+    # Check if user exists in database, create if not
+    google_id = userinfo.get("id")
+    if not google_id:
+        return jsonify({"error": "Failed to fetch Google user id"}), 400
+
+    with get_write_connection() as conn:
+        user_row = conn.execute(
+            "SELECT id, preferred_language_id FROM users WHERE google_id = ?",
+            (google_id,),
+        ).fetchone()
+
+        if not user_row:
+            # TODO: Uncomment the following lines to block login for new users
+            # return jsonify({"error": "Access denied. Please contact administrator."}), 403
+
+            # Create new user with default preferred language (English US = 1)
+            cursor = conn.execute(
+                "INSERT INTO users (google_id, preferred_language_id) VALUES (?, ?)",
+                (google_id, 1),
+            )
+            user_id = cursor.lastrowid
+            preferred_language_id = 1
+        else:
+            user_id = user_row["id"]
+            preferred_language_id = user_row["preferred_language_id"] or 1
+
     session["user"] = {
         "id": userinfo.get("id"),
         "email": userinfo.get("email"),
         "name": userinfo.get("name"),
         "picture": userinfo.get("picture"),
+        "db_id": user_id,
+        "preferred_language_id": preferred_language_id,
     }
 
     # Redirect back to frontend root
@@ -284,6 +342,91 @@ def auth_logout():
     return jsonify({"message": "logged out"}), 200
 
 
+@app.route("/api/user/preferences", methods=["GET"])
+def get_user_preferences():
+    user = session.get("user")
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    conn = get_db_connection()
+    try:
+        user_row = conn.execute(
+            "SELECT preferred_language_id FROM users WHERE google_id = ?",
+            (user["id"],),
+        ).fetchone()
+    finally:
+        conn.close()
+
+    preferred_language_id = (
+        user_row["preferred_language_id"]
+        if user_row and user_row["preferred_language_id"] is not None
+        else 1
+    )
+
+    session["user"] = {
+        **user,
+        "preferred_language_id": preferred_language_id,
+    }
+    session.modified = True
+
+    return jsonify({"preferred_language_id": preferred_language_id}), 200
+
+
+@app.route("/api/user/preferences", methods=["PUT"])
+def update_user_preferences():
+    user = session.get("user")
+    if not user:
+        return jsonify({"error": "Unauthorized"}), 401
+
+    data = request.get_json()
+    if not data or "preferred_language_id" not in data:
+        return jsonify({"error": "preferred_language_id is required"}), 400
+
+    try:
+        preferred_language_id = int(data["preferred_language_id"])
+    except (TypeError, ValueError):
+        return jsonify({"error": "preferred_language_id must be an integer"}), 400
+
+    # Validate that the language exists
+    conn = get_db_connection()
+    try:
+        language_exists = conn.execute(
+            "SELECT 1 FROM languages WHERE language_id = ?",
+            (preferred_language_id,),
+        ).fetchone()
+    finally:
+        conn.close()
+
+    if not language_exists:
+        return jsonify({"error": "Invalid language_id"}), 400
+
+    with get_write_connection() as conn:
+        user_row = conn.execute(
+            "SELECT id FROM users WHERE google_id = ?",
+            (user["id"],),
+        ).fetchone()
+
+        if user_row:
+            conn.execute(
+                "UPDATE users SET preferred_language_id = ? WHERE google_id = ?",
+                (preferred_language_id, user["id"]),
+            )
+        else:
+            conn.execute(
+                "INSERT INTO users (google_id, preferred_language_id) VALUES (?, ?)",
+                (user["id"], preferred_language_id),
+            )
+
+    # Update session. Reassign the nested dict so Flask writes a fresh cookie.
+    session["user"] = {
+        **user,
+        "preferred_language_id": preferred_language_id,
+    }
+    session.modified = True
+
+    return jsonify({"message": "Preferences updated"}), 200
+
+
 @app.route("/api/translation", methods=["PUT"])
 def put_translation():
     data = request.get_json()
@@ -302,7 +445,7 @@ def put_translation():
         ).fetchone()
         if existing_translation:
             conn.execute(
-                "UPDATE translations SET text = ? WHERE translation_id = ?",
+                "UPDATE translations SET text = ?, approved = FALSE WHERE translation_id = ?",
                 (data["text"], existing_translation["translation_id"]),
             )
             translation_id = existing_translation["translation_id"]
