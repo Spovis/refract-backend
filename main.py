@@ -279,26 +279,29 @@ def auth_google_callback():
 
     # Check if user exists in database, create if not
     google_id = userinfo.get("id")
+    if not google_id:
+        return jsonify({"error": "Failed to fetch Google user id"}), 400
+
     with get_write_connection() as conn:
         user_row = conn.execute(
             "SELECT id, preferred_language_id FROM users WHERE google_id = ?",
-            (google_id,)
+            (google_id,),
         ).fetchone()
-        
+
         if not user_row:
             # TODO: Uncomment the following lines to block login for new users
             # return jsonify({"error": "Access denied. Please contact administrator."}), 403
-            
+
             # Create new user with default preferred language (English US = 1)
-            conn.execute(
+            cursor = conn.execute(
                 "INSERT INTO users (google_id, preferred_language_id) VALUES (?, ?)",
-                (google_id, 1)
+                (google_id, 1),
             )
-            user_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+            user_id = cursor.lastrowid
             preferred_language_id = 1
         else:
             user_id = user_row["id"]
-            preferred_language_id = user_row["preferred_language_id"]
+            preferred_language_id = user_row["preferred_language_id"] or 1
 
     session["user"] = {
         "id": userinfo.get("id"),
@@ -366,9 +369,7 @@ def get_user_preferences():
     }
     session.modified = True
 
-    return jsonify({
-        "preferred_language_id": preferred_language_id
-    }), 200
+    return jsonify({"preferred_language_id": preferred_language_id}), 200
 
 
 @app.route("/api/user/preferences", methods=["PUT"])
@@ -376,38 +377,53 @@ def update_user_preferences():
     user = session.get("user")
     if not user:
         return jsonify({"error": "Unauthorized"}), 401
-    
+
     data = request.get_json()
     if not data or "preferred_language_id" not in data:
         return jsonify({"error": "preferred_language_id is required"}), 400
-    
-    preferred_language_id = data["preferred_language_id"]
-    
+
+    try:
+        preferred_language_id = int(data["preferred_language_id"])
+    except (TypeError, ValueError):
+        return jsonify({"error": "preferred_language_id must be an integer"}), 400
+
     # Validate that the language exists
     conn = get_db_connection()
-    language_exists = conn.execute(
-        "SELECT 1 FROM languages WHERE language_id = ?",
-        (preferred_language_id,)
-    ).fetchone()
-    conn.close()
-    
+    try:
+        language_exists = conn.execute(
+            "SELECT 1 FROM languages WHERE language_id = ?",
+            (preferred_language_id,),
+        ).fetchone()
+    finally:
+        conn.close()
+
     if not language_exists:
         return jsonify({"error": "Invalid language_id"}), 400
-    
-    # Update user preferences
+
     with get_write_connection() as conn:
-        conn.execute(
-            "UPDATE users SET preferred_language_id = ? WHERE google_id = ?",
-            (preferred_language_id, user["id"])
-        )
-    
+        user_row = conn.execute(
+            "SELECT id FROM users WHERE google_id = ?",
+            (user["id"],),
+        ).fetchone()
+
+        if user_row:
+            conn.execute(
+                "UPDATE users SET preferred_language_id = ? WHERE google_id = ?",
+                (preferred_language_id, user["id"]),
+            )
+        else:
+            conn.execute(
+                "INSERT INTO users (google_id, preferred_language_id) VALUES (?, ?)",
+                (user["id"], preferred_language_id),
+            )
+
     # Update session. Reassign the nested dict so Flask writes a fresh cookie.
     session["user"] = {
         **user,
         "preferred_language_id": preferred_language_id,
     }
     session.modified = True
-    
+
     return jsonify({"message": "Preferences updated"}), 200
 
 
