@@ -71,16 +71,26 @@ def home():
 # [{item_id: int, translations: [{language_id: int, text: str}]}]
 @app.route("/api/items", methods=["GET"])
 def get_items():
+    approved_only = request.args.get("approved", "").lower() in ("1", "true", "yes")
     conn = get_db_connection()
     # english us is the source of truth
     items = []
     for item in conn.execute("SELECT item_id FROM items"):
         item_id = item["item_id"]
         translations = []
+        translation_query = (
+            "SELECT language_id, text, translation_id, approved FROM translations WHERE item_id = ?"
+        )
+        params = [item_id]
+        if approved_only:
+            translation_query += " AND approved = 1"
         for translation in conn.execute(
-            "SELECT language_id, text, translation_id, approved FROM translations WHERE item_id = ?", (item_id,)
+            translation_query,
+            params,
         ):
             translations.append(dict(translation))
+        if approved_only and not translations:
+            continue
         items.append({"item_id": item_id, "translations": translations})
     conn.close()
     return jsonify(items)
@@ -167,14 +177,34 @@ def search_strings():
 @app.route("/api/translations/approve/<int:translation_id>", methods=["PUT"])
 def approve_translation(translation_id):
     with get_write_connection() as conn:
-        conn.execute("UPDATE translations SET approved = 1 WHERE translation_id = ?", (translation_id,))
-    return jsonify({"message": "Translation approved successfully"}), 200
+        translation = conn.execute(
+            "SELECT approved FROM translations WHERE translation_id = ?",
+            (translation_id,),
+        ).fetchone()
+        if not translation:
+            return jsonify({"error": "Not found"}), 404
+
+        approved = not bool(translation["approved"])
+        conn.execute(
+            "UPDATE translations SET approved = ? WHERE translation_id = ?",
+            (approved, translation_id),
+        )
+
+    message = (
+        "Translation approved successfully"
+        if approved
+        else "Translation unapproved successfully"
+    )
+    return jsonify({"message": message, "approved": approved}), 200
 
 
 @app.route("/api/languages", methods=["GET"])
 def get_languages():
     conn = get_db_connection()
-    languages = conn.execute("SELECT language_id, code, name FROM languages").fetchall()
+    languages = conn.execute(
+        "SELECT language_id, code, name FROM languages WHERE code != ?",
+        ("en-us",),
+    ).fetchall()
     conn.close()
     return jsonify([dict(language) for language in languages])
 
